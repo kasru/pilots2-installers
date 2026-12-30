@@ -1,0 +1,70 @@
+name: Build Windows Source Installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-source:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate project version
+        shell: pwsh
+        run: |
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+$') { throw "VERSION must use N.N format, got '$version'" }
+          if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF -ne "refs/tags/v$version") {
+            throw "Tag $env:GITHUB_REF does not match VERSION $version"
+          }
+          "PILOTS_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install pinned Inno Setup 7.1.1
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
+          $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer -MaximumRedirection 10
+          $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Inno Setup SHA256 mismatch: $actual" }
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys B\.V\.') {
+            throw 'The downloaded Inno Setup installer does not have the expected valid digital signature.'
+          }
+          $installDir = Join-Path $env:RUNNER_TEMP 'Inno Setup 7.1.1'
+          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER /DIR="' + $installDir + '"'
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Inno Setup installer exited with $($process.ExitCode)" }
+          $iscc = Join-Path $installDir 'ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) { throw "ISCC.exe was not installed at $iscc" }
+          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build Source Installer
+        shell: pwsh
+        run: .\windows\scripts\build.ps1 -Mode Source -ISCCPath "$env:ISCC_PATH"
+
+      - name: Publish workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pilots2-Setup-Source-${{ env.PILOTS_VERSION }}
+          path: |
+            dist/windows/Pilots2-Setup-Source-${{ env.PILOTS_VERSION }}.exe
+            dist/windows/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish Source Installer release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Pilots 2 ${{ github.ref_name }}
+          files: |
+            dist/windows/Pilots2-Setup-Source-${{ env.PILOTS_VERSION }}.exe
+            dist/windows/SHA256SUMS.txt

@@ -1,0 +1,37 @@
+# User-provided original game media and extracted copyrighted data
+*.iso
+*.ISO
+*.rar
+*.RAR
+*.cab
+*.CAB
+PILOTS2.EXE
+PILOTS2*.SAV
+PILOTS20.230
+MOVIES2/
+**/MOVIES2/
+
+# Local-only Full Installer content and staging
+/build/
+/dist/
+/windows/data/
+/windows/staging/
+/windows/cache/
+/windows/output/
+Pilots2-Setup-Full*.exe
+
+# Generated installer and engine binaries
+Pilots2-Setup-Source*.exe
+PILOTS2_RE_x64.EXE
+SDL2.dll
+*.pdb
+*.ilk
+*.obj
+*.log
+*.tmp
+
+# Local editor/OS files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
